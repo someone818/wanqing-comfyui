@@ -1,0 +1,33 @@
+# Wan optimization test image: existing wanqing-wan image (SmoothMix Wan2.2
+# 14B I2V v2.0 fp8 high/low + umt5 fp8 + Wan2.1 VAE + Lightx2v LoRAs,
+# ComfyUI v0.49.0 on runpod/worker-comfyui:5.10.0-base, torch 2.11.0+cu128,
+# python 3.12) + SageAttention 2.2.0 compiled for Blackwell sm_120 only +
+# KJNodes (PathchSageAttentionKJ node, use sageattn_qk_int8_pv_fp16_cuda;
+# global --use-sage-attention auto-dispatch routes sm_120 to the fp8++
+# kernel which can overflow/black-frame on Wan, and worker-comfyui has no
+# COMFYUI_ARGS env anyway - start.sh hardcodes the ComfyUI launch line).
+# PyPI sageattention is only 1.0.6 (Triton, broken on Blackwell); 2.2.0 is
+# source-only and needs nvcc >= 12.8 for sm_120, hence the builder stage.
+# TORCH_CUDA_ARCH_LIST=12.0 lets it AOT-compile on a GPU-less Actions runner.
+FROM nvidia/cuda:12.8.1-devel-ubuntu24.04 AS sage-builder
+ENV DEBIAN_FRONTEND=noninteractive PIP_BREAK_SYSTEM_PACKAGES=1
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+      python3.12 python3-pip git build-essential ninja-build && \
+    rm -rf /var/lib/apt/lists/* && python3 --version && nvcc --version | tail -1
+RUN pip install -q --no-cache-dir torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128 && \
+    pip install -q --no-cache-dir packaging setuptools wheel ninja && \
+    python3 -c "import torch; print(torch.__version__, torch.version.cuda)"
+RUN git clone -q --depth 1 --branch v2.2.0 https://github.com/thu-ml/SageAttention.git /tmp/SageAttention && \
+    cd /tmp/SageAttention && git rev-parse HEAD && \
+    TORCH_CUDA_ARCH_LIST=12.0 MAX_JOBS=3 pip wheel -q --no-cache-dir --no-build-isolation -w /wheels . && \
+    ls -lh /wheels
+
+FROM ghcr.io/someone818/wanqing-wan@sha256:edd5a3d9c46d348cbb7db6bab9a7a0e0fc4c8de1b43261f8ca17ace2ffa14c30
+COPY --from=sage-builder /wheels/ /tmp/wheels/
+RUN pip install -q --no-cache-dir --no-deps /tmp/wheels/*.whl && rm -rf /tmp/wheels && \
+    python3 -c "import torch, sageattention; from sageattention import sageattn_qk_int8_pv_fp16_cuda; print('torch', torch.__version__, 'sageattention import OK')"
+RUN git clone -q --depth 1 https://github.com/kijai/ComfyUI-KJNodes.git /comfyui/custom_nodes/ComfyUI-KJNodes && \
+    cd /comfyui/custom_nodes/ComfyUI-KJNodes && git rev-parse HEAD && \
+    pip install -q --no-cache-dir -r requirements.txt && \
+    grep -rl PathchSageAttentionKJ /comfyui/custom_nodes/ComfyUI-KJNodes/nodes | head -3 && \
+    ls -lh /comfyui/models/diffusion_models && df -h /
