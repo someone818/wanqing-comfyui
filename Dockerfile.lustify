@@ -1,0 +1,59 @@
+FROM runpod/worker-comfyui:5.10.0-base
+# Lustify SDXL (apex V8) + IPAdapter FaceID Plus V2 + InstantID, baked in.
+# No network volume needed. Reference face via FaceID (default) or InstantID.
+# Same ComfyUI upgrade as the Qwen image for consistency.
+RUN cd /comfyui && git fetch --depth 1 origin tag v0.49.0 && git checkout -f v0.49.0 && \
+    pip install -q -r requirements.txt
+# Reference-face custom nodes (SDXL): IPAdapter FaceID Plus V2 and InstantID.
+# insightface 2.2 is a pure-python wheel; CPU onnxruntime is enough for one
+# reference face and avoids CUDA/cuDNN provider mismatches.
+RUN git clone --depth 1 https://github.com/cubiq/ComfyUI_IPAdapter_plus /comfyui/custom_nodes/ComfyUI_IPAdapter_plus && \
+    git clone --depth 1 https://github.com/cubiq/ComfyUI_InstantID /comfyui/custom_nodes/ComfyUI_InstantID && \
+    pip install -q "insightface==2.2" onnxruntime && \
+    pip install -q --force-reinstall --no-deps opencv-python-headless && \
+    python3 -c "import insightface, onnxruntime, cv2; print('insightface', insightface.__version__, 'onnxruntime', onnxruntime.__version__, 'cv2', cv2.__version__)"
+# Lustify SDXL apex V8 checkpoint (public HF mirrors; Civitai needs an account).
+RUN mkdir -p /comfyui/models/checkpoints && \
+    (wget -q -O /comfyui/models/checkpoints/lustifySDXLNSFW_apexV8.safetensors \
+      "https://huggingface.co/darken144/lustifychkpnt/resolve/main/lustifySDXLNSFW_apexV8.safetensors" || \
+     wget -q -O /comfyui/models/checkpoints/lustifySDXLNSFW_apexV8.safetensors \
+      "https://huggingface.co/yva0010/sdxl/resolve/main/lustifySDXLNSFW_apexV8.safetensors") && \
+    test "$(stat -c%s /comfyui/models/checkpoints/lustifySDXLNSFW_apexV8.safetensors)" = "6938044450" && \
+    ls -lh /comfyui/models/checkpoints
+# SDXL VAE fp16 fix (checkpoint VAE can produce black/NaN images in fp16).
+RUN mkdir -p /comfyui/models/vae && \
+    wget -q -O /comfyui/models/vae/sdxl_vae_fp16_fix.safetensors \
+      "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/main/sdxl_vae.safetensors" && \
+    test "$(stat -c%s /comfyui/models/vae/sdxl_vae_fp16_fix.safetensors)" = "334641162"
+# IPAdapter FaceID Plus V2 (SDXL) + its LoRA + CLIP Vision ViT-H.
+RUN mkdir -p /comfyui/models/ipadapter /comfyui/models/loras /comfyui/models/clip_vision && \
+    wget -q -O /comfyui/models/ipadapter/ip-adapter-faceid-plusv2_sdxl.bin \
+      "https://huggingface.co/h94/IP-Adapter-FaceID/resolve/main/ip-adapter-faceid-plusv2_sdxl.bin" && \
+    test "$(stat -c%s /comfyui/models/ipadapter/ip-adapter-faceid-plusv2_sdxl.bin)" = "1487555181" && \
+    wget -q -O /comfyui/models/loras/ip-adapter-faceid-plusv2_sdxl_lora.safetensors \
+      "https://huggingface.co/h94/IP-Adapter-FaceID/resolve/main/ip-adapter-faceid-plusv2_sdxl_lora.safetensors" && \
+    test "$(stat -c%s /comfyui/models/loras/ip-adapter-faceid-plusv2_sdxl_lora.safetensors)" = "371842896" && \
+    wget -q -O /comfyui/models/clip_vision/CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors \
+      "https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors" && \
+    test "$(stat -c%s /comfyui/models/clip_vision/CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors)" = "2528373448"
+# InstantID main model + ControlNet (alternative reference-face route).
+RUN mkdir -p /comfyui/models/instantid /comfyui/models/controlnet && \
+    wget -q -O /comfyui/models/instantid/ip-adapter.bin \
+      "https://huggingface.co/InstantX/InstantID/resolve/main/ip-adapter.bin" && \
+    test "$(stat -c%s /comfyui/models/instantid/ip-adapter.bin)" = "1691134141" && \
+    wget -q -O /comfyui/models/controlnet/instantid_controlnet.safetensors \
+      "https://huggingface.co/InstantX/InstantID/resolve/main/ControlNetModel/diffusion_pytorch_model.safetensors" && \
+    test "$(stat -c%s /comfyui/models/controlnet/instantid_controlnet.safetensors)" = "2502139136"
+# InsightFace packs: buffalo_l (FaceID) and antelopev2 (InstantID).
+RUN mkdir -p /comfyui/models/insightface/models/buffalo_l /comfyui/models/insightface/models/antelopev2 && \
+    cd /tmp && \
+    wget -q -O buffalo_l.zip "https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip" && \
+    wget -q -O antelopev2.zip "https://github.com/deepinsight/insightface/releases/download/v0.7/antelopev2.zip" && \
+    python3 -c "import zipfile,pathlib; [print(zipfile.ZipFile(z).namelist()) for z in ('buffalo_l.zip','antelopev2.zip')]" && \
+    unzip -q -o buffalo_l.zip -d /tmp/buffalo_l_x && unzip -q -o antelopev2.zip -d /tmp/antelopev2_x && \
+    find /tmp/buffalo_l_x -name '*.onnx' -exec cp {} /comfyui/models/insightface/models/buffalo_l/ \; && \
+    find /tmp/antelopev2_x -name '*.onnx' -exec cp {} /comfyui/models/insightface/models/antelopev2/ \; && \
+    rm -rf /tmp/buffalo_l.zip /tmp/antelopev2.zip /tmp/buffalo_l_x /tmp/antelopev2_x && \
+    ls -lh /comfyui/models/insightface/models/buffalo_l /comfyui/models/insightface/models/antelopev2 && \
+    test -f /comfyui/models/insightface/models/buffalo_l/w600k_r50.onnx && \
+    test -f /comfyui/models/insightface/models/antelopev2/glintr100.onnx
