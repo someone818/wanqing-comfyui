@@ -1,0 +1,27 @@
+FROM runpod/worker-comfyui:5.10.0-base
+# Smooth Mix Wan 2.2 14B I2V v2.0 (fp8 high/low noise, ~14.55 GB each,
+# public HF mirror TEKiJIA/wan2-2models of the Civitai release) +
+# umt5 fp8 text encoder + Wan 2.1 VAE + Lightx2v 4-step LoRAs (Comfy-Org/Wan-2.2).
+# Baked in, no network volume. Total models ~38.6 GB.
+# Base ships ComfyUI 0.34; upgrade to v0.49.0 (same as Qwen image) for
+# current Wan/SaveVideo nodes. SaveVideo UI output uses the "images" key,
+# so the stock worker handler returns the mp4 as base64 in output.images.
+RUN cd /comfyui && git fetch --depth 1 origin tag v0.49.0 && git checkout -f v0.49.0 && \
+    pip install -q -r requirements.txt && \
+    grep -rl WanImageToVideo /comfyui/comfy_extras | head -3
+RUN mkdir -p /comfyui/models/diffusion_models /comfyui/models/text_encoders /comfyui/models/vae /comfyui/models/loras && \
+    wget -q -O /comfyui/models/diffusion_models/Wan2.2-SmoothMix-I2V-V2-HIGH.safetensors \
+      "https://huggingface.co/TEKiJIA/wan2-2models/resolve/main/Wan2.2-SmoothMix-I2V-V2-HIGH.safetensors" && \
+    ls -lh /comfyui/models/diffusion_models
+RUN wget -q -O /comfyui/models/diffusion_models/Wan2.2-SmoothMix-I2V-V2-LOW.safetensors \
+      "https://huggingface.co/TEKiJIA/wan2-2models/resolve/main/Wan2.2-SmoothMix-I2V-V2-LOW.safetensors" && \
+    ls -lh /comfyui/models/diffusion_models
+RUN wget -q -O /comfyui/models/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors \
+      "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors" && \
+    wget -q -O /comfyui/models/vae/wan_2.1_vae.safetensors \
+      "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/vae/wan_2.1_vae.safetensors" && \
+    wget -q -O /comfyui/models/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors \
+      "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors" && \
+    wget -q -O /comfyui/models/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors \
+      "https://huggingface.co/Comfy-Org/Wan-2.2/resolve/main/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors" && \
+    ls -lh /comfyui/models/text_encoders /comfyui/models/vae /comfyui/models/loras && df -h /
