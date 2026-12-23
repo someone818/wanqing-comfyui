@@ -1,4 +1,4 @@
-FROM runpod/worker-comfyui:5.11.0-base
+FROM runpod/worker-comfyui:5.10.0-base
 # Qwen Image 2.1 uncensored (Noct Q V4 int8) + text encoder + VAE, baked in.
 # No network volume needed. Edit workflow uses reference image for fixed face.
 RUN mkdir -p /comfyui/models/diffusion_models /comfyui/models/text_encoders /comfyui/models/vae && \
