@@ -7,8 +7,14 @@ RUN cd /comfyui && git fetch --depth 1 origin tag v0.49.0 && git checkout -f v0.
 # Reference-face custom nodes (SDXL): IPAdapter FaceID Plus V2 and InstantID.
 # insightface 2.2 is a pure-python wheel; CPU onnxruntime is enough for one
 # reference face and avoids CUDA/cuDNN provider mismatches.
+# Patch: cubiq loaders call prepare(det_size=(640,640)), which makes
+# insightface 2.2 detect zero faces (verified locally); auto det_size works.
 RUN git clone --depth 1 https://github.com/cubiq/ComfyUI_IPAdapter_plus /comfyui/custom_nodes/ComfyUI_IPAdapter_plus && \
     git clone --depth 1 https://github.com/cubiq/ComfyUI_InstantID /comfyui/custom_nodes/ComfyUI_InstantID && \
+    sed -i 's/model.prepare(ctx_id=0, det_size=(640, 640))/model.prepare(ctx_id=0)/' \
+      /comfyui/custom_nodes/ComfyUI_IPAdapter_plus/utils.py \
+      /comfyui/custom_nodes/ComfyUI_InstantID/InstantID.py && \
+    grep -rn "model.prepare" /comfyui/custom_nodes/ComfyUI_IPAdapter_plus/utils.py /comfyui/custom_nodes/ComfyUI_InstantID/InstantID.py && \
     pip install -q "insightface==2.2" onnxruntime && \
     pip install -q --force-reinstall --no-deps opencv-python-headless && \
     python3 -c "import insightface, onnxruntime, cv2; print('insightface', insightface.__version__, 'onnxruntime', onnxruntime.__version__, 'cv2', cv2.__version__)"
