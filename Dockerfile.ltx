@@ -1,0 +1,47 @@
+FROM runpod/worker-comfyui:5.10.0-base
+# LTX-2.5 Uncensored Turbo v1.1 FP8 (GreenGully/LTX-2.5-uncensored-v1.1-FP8,
+# byte-identical mirror of ChrisColeTech source; Eros10 + DMD distilled +
+# IC-LoRA + Img2Vid adapters baked in). Split components baked in, no
+# network volume. Models total ~36.5 GB:
+#   diffusion fp8_scaled 21.47GB + Gemma4-12B int8 TE 13.16GB
+#   + video VAE 1.47GB + audio VAE 0.36GB. Latent upscalers not baked
+#   (simple I2V workflow is single-stage and does not use them).
+# Base ships ComfyUI 0.34; upgrade to v0.49.0 (same as Wan image) - core
+# LTXV nodes (LTXVConditioning, EmptyLTXVLatentVideo, LTXVEmptyLatentAudio,
+# LTXVConcatAVLatent, LTXVImgToVideoInplace, SaveVideo) verified present.
+RUN cd /comfyui && git fetch --depth 1 origin tag v0.49.0 && git checkout -f v0.49.0 && \
+    pip install -q -r requirements.txt && \
+    grep -rl LTXVConditioning /comfyui/comfy_extras | head -3
+# Custom nodes: ChrisColeTech ComfyUI-GGUF-Loader (pinned) provides
+# LTXV25ModelsLoader + LTXV25AVDecode. Only gguf + ltx25 node modules are
+# registered (nodes/__init__.py replaced) so optional deps of the other
+# families (TTS, 3D, preprocessors) cannot break LTX loading.
+RUN cd /comfyui/custom_nodes && \
+    git clone -q https://github.com/ChrisColeTech/ComfyUI-GGUF-Loader comfyui-gguf-loader && \
+    cd comfyui-gguf-loader && git checkout -q 109a281b1a49570cb708f8543efea6383baba40a && \
+    pip install -q "gguf>=0.13.0" && \
+    printf '%s\n' \
+      'from .gguf import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS' \
+      'from .ltx25 import NODE_CLASS_MAPPINGS as _LTX25_CLASSES' \
+      'from .ltx25 import NODE_DISPLAY_NAME_MAPPINGS as _LTX25_NAMES' \
+      'NODE_CLASS_MAPPINGS.update(_LTX25_CLASSES)' \
+      'NODE_DISPLAY_NAME_MAPPINGS.update(_LTX25_NAMES)' \
+      > nodes/__init__.py && \
+    grep -q LTXV25ModelsLoader nodes/ltx25.py && grep -q LTXV25AVDecode nodes/ltx25.py && \
+    ls nodes/
+RUN mkdir -p /comfyui/models/diffusion_models /comfyui/models/text_encoders /comfyui/models/vae && \
+    wget -q -O /comfyui/models/diffusion_models/ltx25_uncensored_v1.1-fp8_scaled.safetensors \
+      "https://huggingface.co/GreenGully/LTX-2.5-uncensored-v1.1-FP8/resolve/main/split/diffusion_models/ltx25_uncensored_v1.1-fp8_scaled.safetensors" && \
+    echo "25a62cfdbcf7337c5c610447ce446330d21ccde44c8d31a4ae725bab0a9e9de9  /comfyui/models/diffusion_models/ltx25_uncensored_v1.1-fp8_scaled.safetensors" | sha256sum -c - && \
+    ls -lh /comfyui/models/diffusion_models
+RUN wget -q -O /comfyui/models/text_encoders/gemma4_12b_ltx25_uncensored-int8.safetensors \
+      "https://huggingface.co/GreenGully/LTX-2.5-uncensored-v1.1-FP8/resolve/main/split/text_encoders/gemma4_12b_ltx25_uncensored-int8.safetensors" && \
+    echo "61e0ada28e8e016e5c5bbd7a830b0c4ed4a574a203e0d7d347db6474b77d00c9  /comfyui/models/text_encoders/gemma4_12b_ltx25_uncensored-int8.safetensors" | sha256sum -c - && \
+    ls -lh /comfyui/models/text_encoders
+RUN wget -q -O /comfyui/models/vae/ltx25_uncensored_video_vae.safetensors \
+      "https://huggingface.co/GreenGully/LTX-2.5-uncensored-v1.1-FP8/resolve/main/split/vae/ltx25_uncensored_video_vae.safetensors" && \
+    echo "847e14ca7f3355debca0cea4eaa24ac0fbcdf0061da054ac89ca638a869ddba3  /comfyui/models/vae/ltx25_uncensored_video_vae.safetensors" | sha256sum -c - && \
+    wget -q -O /comfyui/models/vae/ltx25_uncensored_audio_vae.safetensors \
+      "https://huggingface.co/GreenGully/LTX-2.5-uncensored-v1.1-FP8/resolve/main/split/vae/ltx25_uncensored_audio_vae.safetensors" && \
+    echo "c52733d37f6a7fb7949c3dc0fb468c6cb2169e4d836983a73babb9f0d54837a5  /comfyui/models/vae/ltx25_uncensored_audio_vae.safetensors" | sha256sum -c - && \
+    ls -lh /comfyui/models/vae && df -h /
