@@ -23,6 +23,11 @@ RUN git clone -q --depth 1 --branch v2.2.0 https://github.com/thu-ml/SageAttenti
     ls -lh /wheels
 
 FROM ghcr.io/someone818/wanqing-wan@sha256:edd5a3d9c46d348cbb7db6bab9a7a0e0fc4c8de1b43261f8ca17ace2ffa14c30
+# Triton JIT-compiles a launcher at runtime on the SageAttention path and
+# needs a C compiler + Python headers; the base worker image has neither
+# (first test job failed in KSamplerAdvanced: "Failed to find C compiler").
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+      gcc python3.12-dev && rm -rf /var/lib/apt/lists/*
 COPY --from=sage-builder /wheels/ /tmp/wheels/
 RUN pip install -q --no-cache-dir --no-deps /tmp/wheels/*.whl && rm -rf /tmp/wheels && \
     python3 -c "import torch, sageattention; from sageattention import sageattn_qk_int8_pv_fp16_cuda; print('torch', torch.__version__, 'sageattention import OK')"
