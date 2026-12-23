@@ -12,7 +12,7 @@
 FROM nvidia/cuda:12.8.1-devel-ubuntu24.04 AS sage-builder
 ENV DEBIAN_FRONTEND=noninteractive PIP_BREAK_SYSTEM_PACKAGES=1
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
-      python3.12 python3-pip git build-essential ninja-build && \
+      python3.12 python3.12-dev python3-pip git build-essential ninja-build && \
     rm -rf /var/lib/apt/lists/* && python3 --version && nvcc --version | tail -1
 RUN pip install -q --no-cache-dir torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128 && \
     pip install -q --no-cache-dir packaging setuptools wheel ninja && \
