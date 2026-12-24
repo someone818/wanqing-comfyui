@@ -1,0 +1,31 @@
+FROM runpod/worker-comfyui:5.10.0-base
+# FLUX.2 Klein 9B distilled FP8 + KLEIN-Unchained-V2 LoRA (Keltezaa,
+# latest as of 2026-12-24, no V3) + Qwen3-8B fp8mixed text encoder +
+# flux2 VAE. Standalone image-edit / undress stack, unrelated to wanqing.
+# Local reference workflow used bf16 distilled (18.2 GB); FP8 is the same
+# distilled weights quantized (9.43 GB), practically identical quality,
+# half the image pull. Official BFL repo is gated, so the UNET comes from
+# the public ungated mirror Cashmitki/flux_klein (sha256 verified below);
+# TE/VAE from public Comfy-Org/Flux-2-Klein-9B; LoRA from author repo.
+# Models total ~18.8 GB baked in, no network volume.
+# Base ships ComfyUI 0.34; upgrade to v0.49.0 for FLUX.2 Klein nodes
+# (ReferenceLatent / EmptyFlux2LatentImage / CLIP type flux2).
+RUN cd /comfyui && git fetch --depth 1 origin tag v0.49.0 && git checkout -f v0.49.0 && \
+    pip install -q -r requirements.txt && \
+    grep -rl ReferenceLatent /comfyui/comfy_extras /comfyui/nodes.py | head -3 && \
+    grep -rl EmptyFlux2LatentImage /comfyui/comfy_extras | head -3
+RUN mkdir -p /comfyui/models/diffusion_models /comfyui/models/text_encoders /comfyui/models/vae /comfyui/models/loras && \
+    wget -q -O /comfyui/models/diffusion_models/flux-2-klein-9b-fp8.safetensors \
+      "https://huggingface.co/Cashmitki/flux_klein/resolve/main/flux-2-klein-9b-fp8.safetensors" && \
+    echo "865ba09f5b4c3cbd3468a4bd3acb9fcb2f8740c54317482f0bcd4ed1d3655cee  /comfyui/models/diffusion_models/flux-2-klein-9b-fp8.safetensors" | sha256sum -c - && \
+    ls -lh /comfyui/models/diffusion_models
+RUN wget -q -O /comfyui/models/text_encoders/qwen_3_8b_fp8mixed.safetensors \
+      "https://huggingface.co/Comfy-Org/Flux-2-Klein-9B/resolve/main/split_files/text_encoders/qwen_3_8b_fp8mixed.safetensors" && \
+    echo "abad16806e0cbabc54e0325d6565847443fe396d5f0be38bb3cd3fe75a1201d6  /comfyui/models/text_encoders/qwen_3_8b_fp8mixed.safetensors" | sha256sum -c - && \
+    wget -q -O /comfyui/models/vae/flux2-vae.safetensors \
+      "https://huggingface.co/Comfy-Org/Flux-2-Klein-9B/resolve/main/split_files/vae/flux2-vae.safetensors" && \
+    echo "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3  /comfyui/models/vae/flux2-vae.safetensors" | sha256sum -c - && \
+    wget -q -O /comfyui/models/loras/KLEIN-Unchained-V2.safetensors \
+      "https://huggingface.co/Keltezaa/KLEIN_Unchained_V2/resolve/main/KLEIN-Unchained-V2.safetensors" && \
+    echo "bcf84b6b72ccef01f6e36565bd8b69ce8513907e80204476cb3e42098b453341  /comfyui/models/loras/KLEIN-Unchained-V2.safetensors" | sha256sum -c - && \
+    ls -lh /comfyui/models/text_encoders /comfyui/models/vae /comfyui/models/loras && df -h /
